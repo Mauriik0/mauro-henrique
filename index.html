@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MAURO_HENRIQUE.exe</title>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #000;
+    color: #ccc;
+    font-family: 'Share Tech Mono', 'Courier New', monospace;
+    font-size: 14px;
+    line-height: 1.7;
+    min-height: 100vh;
+  }
+
+  #terminal {
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 2rem 2rem 8rem;
+  }
+
+  #input-area {
+    display: flex;
+    align-items: center;
+    position: fixed;
+    bottom: 0; left: 0; right: 0;
+    background: #000;
+    padding: 1rem 2rem;
+    border-top: 1px solid #1a1a1a;
+    max-width: 720px;
+    margin: 0 auto;
+    z-index: 10;
+  }
+
+  @media (min-width: 720px) {
+    #input-area { left: 50%; transform: translateX(-50%); width: 720px; }
+  }
+
+  #cmd-input {
+    background: transparent;
+    border: none; outline: none;
+    color: #fff;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 14px;
+    flex: 1;
+    caret-color: #fff;
+  }
+
+  .prompt-sym { color: #555; margin-right: 0.5rem; flex-shrink: 0; }
+
+  .machine         { color: #777; margin: 0.4rem 0 0.1rem; }
+  .machine.question{ color: #ddd; margin-top: 1.1rem; }
+  .echo            { color: #fff; margin: 0.3rem 0; }
+  .wrong           { color: #444; font-style: italic; margin: 0.15rem 0; }
+  .sep             { color: #1a1a1a; }
+
+  /* reveal block */
+  .reveal {
+    border-left: 2px solid #fff;
+    padding: 0.7rem 0 0.7rem 1.3rem;
+    margin: 0.6rem 0 1.1rem;
+    animation: appear 0.4s ease both;
+  }
+  .reveal-label {
+    font-size: 10px;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    color: #444;
+    margin-bottom: 0.6rem;
+  }
+  .reveal-body { color: #aaa; line-height: 1.9; font-size: 13px; }
+  .reveal-body strong { color: #fff; font-weight: normal; }
+  .reveal-body em     { color: #666; font-style: italic; }
+
+  @keyframes appear {
+    from { opacity: 0; transform: translateX(-8px); }
+    to   { opacity: 1; transform: translateX(0); }
+  }
+
+  /* ── WIN OVERLAY ── */
+  #win-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: #000;
+    z-index: 100;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+
+  #rain-canvas {
+    position: absolute;
+    inset: 0;
+    opacity: 0.18;
+  }
+
+  #win-content {
+    position: relative;
+    z-index: 2;
+    text-align: center;
+    animation: winPop 0.6s ease both;
+  }
+
+  @keyframes winPop {
+    from { opacity: 0; transform: scale(0.92); }
+    to   { opacity: 1; transform: scale(1); }
+  }
+
+  #win-ascii {
+    color: #fff;
+    font-size: 11px;
+    line-height: 1.25;
+    white-space: pre;
+    margin-bottom: 1.5rem;
+    text-shadow: 0 0 20px rgba(255,255,255,0.4);
+  }
+
+  #win-sub {
+    color: #666;
+    font-size: 12px;
+    letter-spacing: 0.15em;
+    margin-bottom: 2rem;
+    line-height: 2;
+  }
+
+  #win-continue {
+    color: #333;
+    font-size: 12px;
+    animation: pulse 1.5s ease-in-out infinite;
+    cursor: pointer;
+  }
+
+  @keyframes pulse { 0%,100%{opacity:0.3} 50%{opacity:1} }
+
+  /* scanlines */
+  body::after {
+    content: '';
+    position: fixed; inset: 0;
+    background: repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,0.04) 2px,rgba(0,0,0,0.04) 4px);
+    pointer-events: none;
+    z-index: 50;
+  }
+
+  ::-webkit-scrollbar { width: 3px; }
+  ::-webkit-scrollbar-thumb { background: #222; }
+
+  .typing::after {
+    content: '▌';
+    animation: blink 0.8s step-end infinite;
+    color: #555;
+  }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+</style>
+</head>
+<body>
+
+<div id="terminal"><div id="out"></div></div>
+<div id="input-area">
+  <span class="prompt-sym">&gt;&nbsp;</span>
+  <input id="cmd-input" type="text" autocomplete="off" spellcheck="false" disabled />
+</div>
+
+<!-- WIN SCREEN -->
+<div id="win-overlay">
+  <canvas id="rain-canvas"></canvas>
+  <div id="win-content">
+    <pre id="win-ascii"></pre>
+    <div id="win-sub"></div>
+    <div id="win-continue"></div>
+  </div>
+</div>
+
+<script>
+const out   = document.getElementById('out');
+const input = document.getElementById('cmd-input');
+
+// ── Steps ────────────────────────────────────────────────
+const STEPS = [
+  {
+    question: "who is the subject of this file?",
+    accepted: ['mauro', 'mauro henrique'],
+    wrong: [
+      "no record found. try a name.",
+      "unrecognized input. think about the subject's name.",
+      "still no match. a person's full name or first name.",
+    ],
+    label: 'SUBJECT — PART I',
+    body: `<strong>Mauro Henrique</strong> is an investigative artist whose work challenges
+the narrative of <strong>digital immateriality</strong>. Based in Brazil, his
+perspective is rooted in the <strong>Global South</strong>, providing a critical
+lens on how technological infrastructure acts as a
+<strong>geological and colonial force</strong>.
+
+Holding a Bachelor's degree in <strong>Communication and Multimedia (PUC-SP)</strong>
+and a technical specialization in <strong>UX/UI Design (EBAC)</strong>, Mauro spent
+over five years working with multimedia experiences in the
+audiovisual sector. As a <strong>Post-Production Assistant</strong> and
+<strong>Motion Designer / VJ</strong>, he became intimately familiar with digital
+workflows, video editing, and the practical application of
+AI generation tools in creative projects.`,
+  },
+  {
+    question: "where is he based?",
+    accepted: ['brazil', 'brasil'],
+    wrong: [
+      "incorrect. think South America.",
+      "not that location. think further south.",
+      "wrong country.",
+    ],
+    label: 'SUBJECT — PART II',
+    body: `Between <strong>2019 and 2024</strong> he worked at <strong>Studio Curva</strong> — entering
+as an <strong>intern</strong> and growing into the role of <strong>AI Artist</strong>,
+Motion Designer and Video Editor. He produced content for
+advertising campaigns, music videos and live visual performances.
+Clients included <em>Amazon Music, Globo, Minutrade, Sompo Seguros</em>
+and creative agency <em>AKQA</em>. Artists he worked with: <em>Ivete Sangalo,
+IZA, Pedro Sampaio, Gloria Groove, Rael, Boca Rosa, MC Rebecca</em>.
+He also assisted in <strong>projection mapping</strong> setups and VJ
+performances, collaborating with multidisciplinary creative teams
+under tight deadlines.
+
+In <strong>2025</strong> he worked as <strong>Post-Production Assistant</strong> at Post It,
+supporting editing, versioning and audiovisual delivery pipelines.
+
+His technical stack spans both legacy and emergent tools —
+<em>After Effects, Premiere, DaVinci Resolve, Blender,
+Resolume Arena, Midjourney, Runway, VEO 3, LTX Studio, SORA</em> —
+and he is currently expanding into full-stack development
+through the <strong>IBM Full Stack Course</strong> on Coursera.
+
+Rather than approaching technology from a purely theoretical
+standpoint, Mauro is an <strong>active user of these systems</strong>. This
+practical immersion is what triggered his investigative practice:
+confronted by the seamlessness of generating digital images with AI,
+he felt an urgent need to uncover the <strong>real-world damages</strong> and
+<strong>resource extraction</strong> required to power those processes.
+
+From the periphery of the <strong>Global South</strong>, he sees what the center
+prefers to forget — the cables, the mines, the heat, the labor
+hidden beneath every frictionless interface.`,
+  },
+  {
+    question: "what is the title of his work?",
+    accepted: ['terraform latency', 'terraform', 'latency'],
+    wrong: [
+      "that's not the title. think: land transformation, network delay.",
+      "incorrect title. two concepts — geological and digital.",
+      "not quite. think about terraforming and latency.",
+    ],
+    label: 'WORK — TERRAFORM LATENCY',
+    body: null, // handled by win screen
+  },
+];
+
+let step        = 0;
+let wrongStreak = 0;
+let hintMode    = false;
+let finished    = false;
+
+// ── helpers ──────────────────────────────────────────────
+function print(html, cls) {
+  const d = document.createElement('div');
+  if (cls) d.className = cls;
+  d.innerHTML = html;
+  out.appendChild(d);
+  window.scrollTo(0, document.body.scrollHeight);
+  return d;
+}
+
+function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+function typewrite(text, cls, delay, cb) {
+  return new Promise(resolve => {
+    setTimeout(() => {
+      const d = print('', 'machine ' + (cls||''));
+      let i = 0;
+      d.classList.add('typing');
+      const iv = setInterval(() => {
+        d.innerHTML = text.slice(0, ++i);
+        window.scrollTo(0, document.body.scrollHeight);
+        if (i >= text.length) {
+          clearInterval(iv);
+          d.classList.remove('typing');
+          if (cb) cb();
+          resolve();
+        }
+      }, 24);
+    }, delay);
+  });
+}
+
+// ── ask ───────────────────────────────────────────────────
+function askQuestion() {
+  if (step >= STEPS.length) return;
+  typewrite(STEPS[step].question, 'question', 400, () => {
+    input.disabled = false;
+    input.placeholder = '';
+    input.focus();
+  });
+}
+
+// ── process ───────────────────────────────────────────────
+function process(raw) {
+  const trimmed    = raw.trim();
+  if (!trimmed) return;
+  const normalized = trimmed.toLowerCase().replace(/\s+/g, ' ');
+
+  if (normalized === 'restart') { doRestart(); return; }
+
+  print(`<span style="color:#fff">&gt; ${esc(trimmed)}</span>`, 'echo');
+
+  if (hintMode) {
+    hintMode = false;
+    if (['yes','y'].includes(normalized)) {
+      const hints = [
+        "think about the subject's first or full name.",
+        "the country in South America where he lives.",
+        "two words: a geological act and a network concept.",
+      ];
+      setTimeout(() => { print(hints[step], 'machine'); }, 300);
+    } else {
+      setTimeout(() => { print('alright. keep going.', 'machine'); }, 300);
+    }
+    wrongStreak = 0;
+    return;
+  }
+
+  if (finished) return;
+
+  const s = STEPS[step];
+  if (s.accepted.includes(normalized)) {
+    wrongStreak = 0;
+    input.disabled = true;
+
+    if (step === 2) {
+      // WIN
+      typewrite('access granted.', '', 200, () => {
+        setTimeout(triggerWin, 600);
+      });
+    } else {
+      typewrite('access granted.', '', 200, () => {
+        setTimeout(() => {
+          const body = s.body.replace(/\n/g, '<br>');
+          print(`<div class="reveal">
+  <div class="reveal-label">${s.label}</div>
+  <div class="reveal-body">${body}</div>
+</div>`);
+          step++;
+          setTimeout(askQuestion, 700);
+        }, 300);
+      });
+    }
+  } else {
+    wrongStreak++;
+    const msgs = s.wrong;
+    print(msgs[(wrongStreak - 1) % msgs.length], 'wrong');
+    if (wrongStreak === 3) {
+      setTimeout(() => {
+        typewrite('need a hint? (yes / no)', '', 400, () => { hintMode = true; });
+      }, 200);
+    }
+  }
+}
+
+// ── WIN ───────────────────────────────────────────────────
+function triggerWin() {
+  finished = true;
+  const overlay = document.getElementById('win-overlay');
+  overlay.style.display = 'flex';
+
+  // matrix rain
+  startRain();
+
+  // ASCII art + content (animate in after short delay)
+  setTimeout(() => {
+    document.getElementById('win-ascii').textContent =
+`██╗    ██╗ ██████╗ ███╗   ██╗
+██║    ██║██╔═══██╗████╗  ██║
+██║ █╗ ██║██║   ██║██╔██╗ ██║
+██║███╗██║██║   ██║██║╚██╗██║
+╚███╔███╔╝╚██████╔╝██║ ╚████║
+ ╚══╝╚══╝  ╚═════╝ ╚═╝  ╚═══╝`;
+
+    document.getElementById('win-sub').innerHTML =
+`TERRAFORM LATENCY — UNLOCKED<br>
+<span style="color:#444">Mauro Henrique · Brazil · Investigative Artist</span><br>
+<span style="color:#333">"The seamlessness of generating a digital image is the surface.<br>Beneath it lies geology, labor, and extraction."</span>`;
+  }, 400);
+
+  // no interaction — win screen stays permanently
+}
+
+function showFinalTerminal() {
+  print(`<div style="border:1px solid #333;padding:1.1rem;margin:0.8rem 0;animation:appear 0.4s ease both">
+  <div style="color:#fff;margin-bottom:0.7rem;font-size:13px">▸ DOSSIER COMPLETE</div>
+  <div class="reveal-body" style="margin-bottom:0.8rem">
+    <strong>Mauro Henrique</strong> is an investigative artist whose work challenges<br>
+    the narrative of digital immateriality. Based in <strong>Brazil</strong>, his<br>
+    perspective is rooted in the <strong>Global South</strong>, providing a critical<br>
+    lens on how technological infrastructure acts as a<br>
+    <strong>geological and colonial force</strong>.<br><br>
+    Holding a Bachelor's degree in <strong>Communication and Multimedia (PUC-SP)</strong><br>
+    and a technical specialization in <strong>UX/UI Design (EBAC)</strong>, Mauro spent<br>
+    over five years working with multimedia experiences in the audiovisual<br>
+    sector. As a <strong>Post-Production Assistant</strong> and <strong>Motion Designer / VJ</strong>,<br>
+    he became intimately familiar with digital workflows, video editing,<br>
+    and the practical application of AI generation tools in creative projects.<br><br>
+    Rather than approaching technology from a purely theoretical standpoint,<br>
+    Mauro is an <strong>active user of these systems</strong>. This practical immersion<br>
+    is what triggered his investigative practice: confronted by the<br>
+    seamlessness of generating digital images with AI, he felt an urgent<br>
+    need to uncover the <strong>real-world damages</strong> and <strong>resource extraction</strong><br>
+    required to power those processes.
+  </div>
+  <div style="color:#555;font-style:italic;padding-left:1rem;border-left:2px solid #333;font-size:12px;line-height:1.8">
+    "The seamlessness of generating a digital image is the surface.<br>
+    Beneath it lies geology, labor, and extraction."
+  </div>
+  <div style="color:#2a2a2a;font-size:12px;margin-top:0.9rem">type restart to play again</div>
+</div>`);
+  input.disabled = false;
+  input.placeholder = '';
+  input.focus();
+}
+
+// ── Matrix rain ───────────────────────────────────────────
+let rainAnim = null;
+
+function startRain() {
+  const canvas = document.getElementById('rain-canvas');
+  const ctx    = canvas.getContext('2d');
+  canvas.width  = window.innerWidth;
+  canvas.height = window.innerHeight;
+
+  const cols   = Math.floor(canvas.width / 16);
+  const drops  = Array(cols).fill(1);
+  const chars  = 'MAUROHENRIQUEBRAZILTRANSFORMLATENCY01アイウエオカキクケコ'.split('');
+
+  rainAnim = setInterval(() => {
+    ctx.fillStyle = 'rgba(0,0,0,0.05)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#ffffff';
+    ctx.font      = '14px Share Tech Mono, monospace';
+
+    drops.forEach((y, i) => {
+      const char = chars[Math.floor(Math.random() * chars.length)];
+      ctx.fillText(char, i * 16, y * 16);
+      if (y * 16 > canvas.height && Math.random() > 0.975) drops[i] = 0;
+      drops[i]++;
+    });
+  }, 45);
+}
+
+function stopRain() {
+  if (rainAnim) { clearInterval(rainAnim); rainAnim = null; }
+  const canvas = document.getElementById('rain-canvas');
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+}
+
+// ── restart ───────────────────────────────────────────────
+function doRestart() {
+  out.innerHTML = '';
+  step = 0; wrongStreak = 0; hintMode = false; finished = false;
+  input.disabled = true;
+  input.placeholder = '';
+  document.getElementById('win-overlay').style.display = 'none';
+  stopRain();
+  boot();
+}
+
+// ── input ─────────────────────────────────────────────────
+input.addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  const v = input.value.trim();
+  input.value = '';
+  if (!v) return;
+  process(v);
+});
+
+// ── boot ──────────────────────────────────────────────────
+function boot() {
+  input.placeholder = '...';
+  const seq = [
+    [0,    `<span style="color:#2a2a2a">initializing...</span>`],
+    [380,  `<span style="color:#2a2a2a">encrypted subject file detected.</span>`],
+    [820,  `<span style="color:#2a2a2a">3 access keys required to decrypt.</span>`],
+    [1300, `<div class="sep">────────────────────────────────────────</div>`],
+  ];
+  seq.forEach(([delay, html]) =>
+    setTimeout(() => print(`<div>${html}</div>`), delay)
+  );
+  setTimeout(askQuestion, 1700);
+}
+
+boot();
+</script>
+</body>
+</html>
